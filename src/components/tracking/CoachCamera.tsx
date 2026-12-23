@@ -4,7 +4,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Loader2 } from 'lucide-react';
 import type { Landmark, SignSequence } from '@/lib/signs/types';
 import { HandsCoach, TwoHands, type HandsFeedback } from '@/lib/scoring/hands-coach';
-import { loadTracker, toLandmarks } from '@/lib/tracking';
+import { SecondLook, expectHands, loadTracker, toLandmarks } from '@/lib/tracking';
 
 const PALM = [[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17]];
 const FINGERS = [[0,1,2,3,4],[5,6,7,8],[9,10,11,12],[13,14,15,16],[17,18,19,20]];
@@ -31,6 +31,14 @@ interface Props {
   className?: string;
 }
 
+/** Set the tracker up for one hand or two. The second look loads in the background. */
+async function prepare(l: { look: SecondLook | null }, two: boolean) {
+  await expectHands(two ? 2 : 1);
+  if (!two) { l.look = null; return; }
+  l.look ??= new SecondLook();
+  l.look.load().catch(() => {}); // without it, tracking still works
+}
+
 export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: Props) {
   const video = useRef<HTMLVideoElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
@@ -40,7 +48,7 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
   const [words, setWords] = useState(() => new HandsCoach(sign).waiting());
 
   // The frame loop outlives renders, so it reads everything that can change from here.
-  const live = useRef({ coach: null as HandsCoach | null, hands: new TwoHands(), onPass, onTint, passed: false });
+  const live = useRef({ coach: null as HandsCoach | null, hands: new TwoHands(), look: null as SecondLook | null, onPass, onTint, passed: false });
   const stream = useRef<MediaStream | null>(null);
   const raf = useRef(0);
   const run = useRef(0);
@@ -50,6 +58,7 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
   useEffect(() => {
     const coach = new HandsCoach(sign);
     live.current.coach = coach;
+    if (stream.current) void prepare(live.current, sign.twoHanded);
     live.current.passed = false;
     pending.current = { text: '', since: 0 };
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a new sign resets the running coach
@@ -139,7 +148,7 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
     try {
       if (!navigator.mediaDevices?.getUserMedia) throw new DOMException('', 'NotFoundError');
       const [s, tracker] = await Promise.all([
-        navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 640 }, height: { ideal: 480 }, facingMode: 'user' } })
+        navigator.mediaDevices.getUserMedia({ video: { width: { ideal: 960 }, height: { ideal: 720 }, facingMode: 'user' } })
           .then(s => { stream.current = s; return s; }),
         loadTracker(),
       ]);
@@ -147,6 +156,8 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
       const v = video.current!;
       v.srcObject = s;
       await v.play();
+      await prepare(live.current, sign.twoHanded);
+      if (id !== run.current) return;
       setState('on');
       onStart?.();
       let lastTime = -1;
@@ -155,7 +166,9 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
         if (v.videoWidth && v.currentTime !== lastTime) {
           lastTime = v.currentTime;
           const now = performance.now();
-          onHands(tracker.detectForVideo(v, now).landmarks.map(toLandmarks), v.videoWidth / v.videoHeight, now);
+          const found = tracker.detectForVideo(v, now).landmarks.map(toLandmarks), look = live.current.look;
+          if (found.length === 1 && look) { const other = look.look(v, found[0], now); if (other) found.push(other); }
+          onHands(found, v.videoWidth / v.videoHeight, now);
         }
         raf.current = requestAnimationFrame(tick);
       };

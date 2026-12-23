@@ -10,7 +10,7 @@ import { Landmark, SignPose, SignSequence } from '@/lib/signs/types';
 import { SignStage } from '@/components/hand/SignStage';
 import { drawHand } from '@/lib/hand/renderer';
 import { normalizeHand } from '@/lib/scoring/letter-model';
-import { loadTracker, toLandmarks, type HandTracker } from '@/lib/tracking';
+import { expectHands, loadTracker, toLandmarks, type HandTracker } from '@/lib/tracking';
 
 /** One frame, as it is saved. */
 const toPose = (l: Live): Omit<SignPose, 'timestamp'> =>
@@ -190,6 +190,7 @@ export default function CapturePage() {
         await videoRef.current.play();
       }
       landmarkerRef.current = await loadTracker();
+      await expectHands(2);
       setIsActive(true);
       setIsLoading(false);
       detect();

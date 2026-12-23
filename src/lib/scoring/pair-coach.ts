@@ -18,8 +18,8 @@ export interface PairFeedback {
   leftHanded: boolean;
 }
 
-const REACH = 1.0;     // how far off, in finger-bone lengths, still counts as the sign
-const MARGIN = 0.08;   // how much nearer another sign may be before it wins
+const REACH = 1.2;     // how far off, in finger-bone lengths, still counts as the sign
+const MARGIN = 0.15;   // how much nearer another sign may be before it wins
 const HOLD_MS = 600, START_MS = 200, END_MS = 120, MOVE_TIMEOUT_MS = 4000, SMOOTH_MS = 120;
 const FIX_BELOW = 50;
 const NAMES = ['thumb', 'index finger', 'middle finger', 'ring finger', 'little finger'];
@@ -98,7 +98,7 @@ function fingerScores(seen: Hand, want: Hand): number[] {
   const a = fingers(seen), b = fingers(want);
   return NAMES.map((_, f) => {
     const d = Math.sqrt([2, 3, 4].reduce((s, k) => s + dist(a[f * 4 + k], b[f * 4 + k]) ** 2, 0) / 3);
-    return Math.max(5, 100 * Math.pow(0.7, (d / 0.85) ** 2));
+    return Math.max(5, 100 * Math.pow(0.7, (d / 1.05) ** 2));
   });
 }
 const openness = (h: Hand, f: number) => dist(h[1 + f * 4], h[4 + f * 4]);
