@@ -188,7 +188,7 @@ export function frameFor(poses: Landmark[][], others: Landmark[][] = []): HandFr
 
 export const framePoses = (poses: SignPose[]) => frameFor(poses.map(p => p.landmarks), poses.flatMap(p => (p.secondHandLandmarks ? [p.secondHandLandmarks] : [])));
 
-export interface DrawOptions { yaw?: number; pitch?: number; frame?: HandFrame; tint?: number[]; skin?: V3; /** Show the other hand. */ flip?: boolean; /** A left hand drawn with it, for two-handed signs. */ second?: Landmark[] }
+export interface DrawOptions { yaw?: number; pitch?: number; frame?: HandFrame; /** Fingers to mark, thumb first. Five more mark the second hand. */ tint?: number[]; skin?: V3; /** Show the other hand. */ flip?: boolean; /** A left hand drawn with it, for two-handed signs. */ second?: Landmark[] }
 
 const SKIN: V3 = [0.80, 0.53, 0.39];
 const LIGHT = unit([-0.45, 0.62, 0.72]);
@@ -240,7 +240,7 @@ export function drawHand(target: HTMLCanvasElement, landmarks: Landmark[], opts:
   gl.uniform3fv(u.uSkin, skin);
   gl.uniform2f(u.uSpan, sx, syy);
   gl.uniform2f(u.uUvMax, w / shared.vw, h / shared.vh);
-  const fingers = [0, 1, 2, 3, 4].map(i => tint[i] ?? 0), plain = [0, 0, 0, 0, 0];
+  const fingers = [0, 1, 2, 3, 4].map(i => tint[i] ?? 0), fingers2 = [5, 6, 7, 8, 9].map(i => tint[i] ?? 0);
 
   const pass = (id: number, fb: WebGLFramebuffer | null, pw: number, ph: number) => {
     gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
@@ -253,7 +253,7 @@ export function drawHand(target: HTMLCanvasElement, landmarks: Landmark[], opts:
     gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
     for (const b of second ? [bones2, bones] : [bones]) {
       gl.uniformMatrix4fv(u.uB, false, b);
-      gl.uniform1fv(u.uTint, b === bones ? fingers : plain);
+      gl.uniform1fv(u.uTint, b === bones ? fingers : fingers2);
       gl.drawElements(gl.TRIANGLES, shared!.count, gl.UNSIGNED_SHORT, 0);
     }
   };

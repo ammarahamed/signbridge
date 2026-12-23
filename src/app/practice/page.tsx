@@ -1,13 +1,14 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState } from 'react';
-import Link from 'next/link';
 import { ArrowRight, Check, Shuffle } from 'lucide-react';
 import { getSign, getSignsByCategory } from '@/lib/signs/sign-data';
 import { isGraded } from '@/lib/scoring/coach';
+import { isTracked } from '@/lib/scoring/hands-coach';
+import { TrackNote } from '@/components/tracking/TrackNote';
 import { MASTERY_PASSES, useProgressStore } from '@/lib/storage/progress-store';
 import { SignStage } from '@/components/hand/SignStage';
-import { useLanguage } from '@/components/ui/Language';
+import { DraftNote, LanguagePicker, useLanguage } from '@/components/ui/Language';
 import { CoachCamera } from '@/components/tracking/CoachCamera';
 
 const SETS = [
@@ -16,12 +17,13 @@ const SETS = [
 ];
 
 export default function PracticePage() {
-  const [set, setSet] = useState('alphabet');
-  const signs = useMemo(() => getSignsByCategory('asl', set), [set]);
-  const [id, setId] = useState('asl-a');
+  const language = useLanguage();
+  // Until someone picks a sign, start with A in their own sign language.
+  const [chosen, setId] = useState<string | null>(null);
+  const id = chosen ?? `${language.id}-a`, sign = getSign(id)!;
+  const signs = useMemo(() => getSignsByCategory(sign.language, sign.category), [sign]);
   const [tint, setTint] = useState<number[]>([]);
   const [passed, setPassed] = useState(false);
-  const language = useLanguage();
   const learned = useProgressStore(s => s.signsLearned);
   const record = useProgressStore(s => s.recordPractice);
 
@@ -30,11 +32,10 @@ export default function PracticePage() {
     const s = getSign(new URLSearchParams(location.search).get('sign') ?? '');
     // The page is pre-built, so the address is only known in the browser.
     // eslint-disable-next-line react-hooks/set-state-in-effect
-    if (s && isGraded(s)) { setSet(s.category); setId(s.id); }
+    if (s && isTracked(s)) setId(s.id);
   }, []);
 
-  const sign = getSign(id)!;
-  const pick = (next: string) => { setPassed(false); setId(next); };
+  const pick = (next: string | null) => { setPassed(false); setId(next); };
   const next = () => pick(signs[(signs.findIndex(s => s.id === id) + 1) % signs.length].id);
   const random = () => {
     const rest = signs.filter(s => s.id !== id);
@@ -58,14 +59,13 @@ export default function PracticePage() {
         <h1 className="text-3xl font-bold tracking-tight sm:text-4xl">Practice</h1>
         <div className="flex flex-wrap gap-2">
           {SETS.map(s => (
-            <button key={s.id} className="chip" aria-pressed={set === s.id} onClick={() => { setSet(s.id); pick(getSignsByCategory('asl', s.id)[0].id); }}>{s.label}</button>
+            <button key={s.id} className="chip" aria-pressed={sign.category === s.id} onClick={() => pick(getSignsByCategory(sign.language, s.id)[0].id)}>{s.label}</button>
           ))}
           <button className="chip gap-2" onClick={random}><Shuffle className="h-4 w-4" /> Pick one for me</button>
         </div>
       </div>
-      {language.id !== 'asl' && (
-        <p className="mt-3 text-mute">The camera checks American signs only for now. For {language.name}, use the <Link href="/learn" className="text-accent underline underline-offset-4">lessons</Link>.</p>
-      )}
+      <LanguagePicker className="mt-4" shown={sign.language} onPick={() => pick(null)} />
+      {!isGraded(sign) && <DraftNote className="mt-4" />}
       <div className="strip mt-4 flex gap-1 overflow-x-auto" ref={strip} role="group" aria-label="Choose a sign">
         {signs.map(s => {
           const n = learned[s.id]?.attempts ?? 0;
@@ -85,6 +85,7 @@ export default function PracticePage() {
         </section>
         <section aria-label="Your camera" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
           <CoachCamera sign={sign} onStart={() => { if (innerWidth < 1024) stage.current?.scrollIntoView({ behavior: 'smooth' }); }} onTint={setTint} onPass={score => { setPassed(true); record(id, score); }} />
+          {!isGraded(sign) && <TrackNote sign={sign} />}
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <p className="text-mute">
               {goes >= MASTERY_PASSES ? <span className="flex items-center gap-2 text-accent"><Check className="h-5 w-5" /> You know this one</span>

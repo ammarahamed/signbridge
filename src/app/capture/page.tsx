@@ -12,6 +12,10 @@ import { drawHand } from '@/lib/hand/renderer';
 import { normalizeHand } from '@/lib/scoring/letter-model';
 import { loadTracker, toLandmarks, type HandTracker } from '@/lib/tracking';
 
+/** One frame, as it is saved. */
+const toPose = (l: Live): Omit<SignPose, 'timestamp'> =>
+  l.second ? { landmarks: l.main, secondHandLandmarks: l.second, handedness: 'both' } : { landmarks: l.main, handedness: 'right' };
+
 const RECORD_SAMPLE_MS = 130;
 const RECORD_MAX_MS = 3000;
 const SNAP_GAP_MS = 400;
@@ -23,9 +27,28 @@ function toReferenceSpace(raw: Landmark[], aspect: number, mirror: boolean): Lan
   return normalizeHand(raw, aspect).map(([x, y, z]) => [round(mirror ? -x : x), round(y), round(-z)] as Landmark);
 }
 
-function LiveHand({ landmarks }: { landmarks: Landmark[] }) {
+interface Live { main: Landmark[]; second?: Landmark[] }
+/**
+ * Two hands → the space used by two-handed.ts: as the signer sees them, right hand
+ * first, left wrist at the origin. Left-handed signers turn Mirror off to swap over.
+ */
+function toPairSpace(right: Landmark[], left: Landmark[], aspect: number, mirror: boolean): Live {
+  const round = (n: number) => Math.round(n * 1000) / 1000;
+  const bones = (h: Landmark[]) => {
+    const at = (i: number) => h[i].map((v, k) => (k === 1 ? v : v * aspect));
+    let s = 0;
+    for (let f = 0; f < 5; f++) for (let k = 0; k < 4; k++) { const a = at(k ? f * 4 + k : 0), b = at(f * 4 + k + 1); s += Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]); }
+    return s / 20;
+  };
+  const s = (bones(right) + bones(left)) / 2 || 1, side = mirror ? 1 : -1;
+  const [main, second] = mirror ? [right, left] : [left, right], [ox, oy] = second[0];
+  const move = (h: Landmark[]) => h.map(([x, y, z]) => [round((-side * (x - ox) * aspect) / s), round(-(y - oy) / s), round((z * aspect) / s)] as Landmark);
+  return { main: move(main), second: move(second) };
+}
+
+function LiveHand({ hands }: { hands: Live }) {
   const ref = useRef<HTMLCanvasElement>(null);
-  useEffect(() => { if (ref.current) drawHand(ref.current, landmarks); }, [landmarks]);
+  useEffect(() => { if (ref.current) drawHand(ref.current, hands.main, { second: hands.second }); }, [hands]);
   return <canvas ref={ref} width={640} height={480} className="h-full w-full bg-stage" role="img" aria-label="Your tracked hand" />;
 }
 
@@ -51,7 +74,7 @@ export default function CapturePage() {
   const landmarkerRef = useRef<HandTracker | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const animRef = useRef<number | null>(null);
-  const liveRef = useRef<Landmark[] | null>(null); // latest transformed frame
+  const liveRef = useRef<Live | null>(null); // latest transformed frame
   const recordTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const countdownTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const recordStartRef = useRef(0);
@@ -61,7 +84,7 @@ export default function CapturePage() {
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [handVisible, setHandVisible] = useState(false);
-  const [live, setLive] = useState<Landmark[]>([]);
+  const [live, setLive] = useState<Live | null>(null);
   const [mirror, setMirror] = useState(true);
   const [recording, setRecording] = useState(false);
   const [countdown, setCountdown] = useState<number | null>(null);
@@ -93,7 +116,7 @@ export default function CapturePage() {
 
   useEffect(() => () => stopCamera(), [stopCamera]);
 
-  const drawOverlay = useCallback((raw: Landmark[] | null) => {
+  const drawOverlay = useCallback((found: Landmark[][]) => {
     const canvas = canvasRef.current;
     const video = videoRef.current;
     if (!canvas || !video || !video.videoWidth) return;
@@ -102,7 +125,6 @@ export default function CapturePage() {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
     ctx.clearRect(0, 0, canvas.width, canvas.height);
-    if (!raw) return;
     const connections: [number, number][] = [
       [0,1],[1,2],[2,3],[3,4],[0,5],[5,6],[6,7],[7,8],
       [0,9],[9,10],[10,11],[11,12],[0,13],[13,14],[14,15],[15,16],
@@ -111,6 +133,7 @@ export default function CapturePage() {
     ctx.lineWidth = 3;
     ctx.lineCap = 'round';
     ctx.strokeStyle = '#1dda63';
+    for (const raw of found) {
     for (const [a, b] of connections) {
       ctx.beginPath();
       ctx.moveTo(raw[a][0] * canvas.width, raw[a][1] * canvas.height);
@@ -123,6 +146,7 @@ export default function CapturePage() {
       ctx.arc(x * canvas.width, y * canvas.height, 4, 0, Math.PI * 2);
       ctx.fill();
     }
+    }
   }, []);
 
   const detect = useCallback(function tick() {
@@ -133,16 +157,22 @@ export default function CapturePage() {
     }
     const results = landmarkerRef.current.detectForVideo(video, performance.now());
     if (results.landmarks && results.landmarks.length > 0) {
-      const raw: Landmark[] = toLandmarks(results.landmarks[0]);
-      const transformed = toReferenceSpace(raw, video.videoWidth / video.videoHeight, mirrorRef.current);
+      const found = results.landmarks.map(toLandmarks), aspect = video.videoWidth / video.videoHeight;
+      let transformed: Live;
+      if (found.length > 1) {
+        // Trust the tracker's sides when they differ. If not, the right hand is on the left of the picture.
+        const [a, b] = results.handedness.map(h => h[0]?.categoryName);
+        const first = a !== b ? a === 'Right' : found[0][0][0] < found[1][0][0];
+        transformed = toPairSpace(found[first ? 0 : 1], found[first ? 1 : 0], aspect, mirrorRef.current);
+      } else transformed = { main: toReferenceSpace(found[0], aspect, mirrorRef.current) };
       liveRef.current = transformed;
       setLive(transformed);
       setHandVisible(true);
-      drawOverlay(raw);
+      drawOverlay(found);
     } else {
       liveRef.current = null;
       setHandVisible(false);
-      drawOverlay(null);
+      drawOverlay([]);
     }
     animRef.current = requestAnimationFrame(tick);
   }, [drawOverlay]);
@@ -180,9 +210,8 @@ export default function CapturePage() {
     setPoses(prev => [
       ...prev,
       {
-        landmarks: frame,
+        ...toPose(frame),
         timestamp: prev.length === 0 ? 0 : prev[prev.length - 1].timestamp + SNAP_GAP_MS,
-        handedness: 'right',
       },
     ]);
   }, []);
@@ -204,7 +233,7 @@ export default function CapturePage() {
       setRecordElapsed(elapsed);
       const frame = liveRef.current;
       if (frame) {
-        setPoses(prev => [...prev, { landmarks: frame, timestamp: elapsed, handedness: 'right' }]);
+        setPoses(prev => [...prev, { ...toPose(frame), timestamp: elapsed }]);
       }
       if (elapsed >= RECORD_MAX_MS) stopRecording();
     }, RECORD_SAMPLE_MS);
@@ -248,6 +277,9 @@ export default function CapturePage() {
 
   const draft: SignSequence | null = useMemo(() => {
     if (poses.length === 0) return null;
+    // In a two-handed sign, leave out moments where the camera lost one hand.
+    const twoHanded = poses.filter(p => p.secondHandLandmarks).length * 2 > poses.length;
+    const kept = poses.filter(p => !!p.secondHandLandmarks === twoHanded);
     const slug = gloss.trim().toLowerCase().replace(/[^a-z0-9]+/g, '') || 'untitled';
     return {
       id: `${language}-${slug}`,
@@ -257,9 +289,9 @@ export default function CapturePage() {
       description: description.trim() || `${language.toUpperCase()} sign for ${gloss.trim() || '…'}`,
       ...(mnemonic.trim() ? { mnemonic: mnemonic.trim() } : {}),
       difficulty,
-      twoHanded: false,
-      duration: poses[poses.length - 1].timestamp,
-      poses,
+      twoHanded,
+      duration: kept[kept.length - 1].timestamp,
+      poses: kept,
     };
   }, [poses, gloss, language, category, description, mnemonic, difficulty]);
 
@@ -404,7 +436,7 @@ export default function CapturePage() {
             <div>
               <h2 className="font-semibold leading-tight">Capture the sign</h2>
               <p className="text-xs text-gray-500 mt-0.5">
-                One snap for a still handshape · record for signs with movement
+                One snap for a still handshape · record for signs with movement · one hand or two
               </p>
             </div>
           </div>
@@ -415,7 +447,7 @@ export default function CapturePage() {
                 : 'text-amber-400 border-amber-400/25 bg-amber-400/[0.06]'
             }`}>
               <span className={`w-1.5 h-1.5 rounded-full ${handVisible ? 'bg-[#1dda63]' : 'bg-amber-400 animate-pulse'}`} />
-              {handVisible ? 'Hand tracked' : 'Show your hand'}
+              {!handVisible ? 'Show your hand' : live?.second ? 'Both hands tracked' : 'One hand tracked'}
             </span>
           )}
         </div>
@@ -538,13 +570,13 @@ export default function CapturePage() {
             <span className="absolute top-3 left-3 z-10 inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-black/50 backdrop-blur text-xs font-medium text-gray-300 border border-white/10">
               <Hand className="w-3.5 h-3.5 text-[#1dda63]" /> What gets saved
             </span>
-            {live.length >= 21 ? (
-              <LiveHand landmarks={live} />
+            {live ? (
+              <LiveHand hands={live} />
             ) : (
               <div className="w-full h-full flex flex-col items-center justify-center text-gray-500 text-sm p-6 text-center">
                 <Hand className="w-8 h-8 mb-3 opacity-40" />
                 Your tracked hand appears here
-                <span className="text-xs text-gray-600 mt-1">If it looks like the wrong hand, toggle Mirror</span>
+                <span className="text-xs text-gray-600 mt-1">If it looks like the wrong hand, or you lead with your left, toggle Mirror</span>
               </div>
             )}
           </div>

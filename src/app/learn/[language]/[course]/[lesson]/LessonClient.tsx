@@ -6,6 +6,8 @@ import { ArrowLeft, ArrowRight, Check } from 'lucide-react';
 import { getLanguage, getLesson } from '@/lib/signs/languages';
 import { getSign } from '@/lib/signs/sign-data';
 import { isGraded } from '@/lib/scoring/coach';
+import { isTracked } from '@/lib/scoring/hands-coach';
+import { TrackNote } from '@/components/tracking/TrackNote';
 import { useProgressStore } from '@/lib/storage/progress-store';
 import type { SignSequence } from '@/lib/signs/types';
 import { HandCanvas } from '@/components/hand/HandCanvas';
@@ -71,25 +73,27 @@ export default function LessonClient({ lessonId }: { lessonId: string }) {
           </ol>
           <div className="mt-5 grid items-start gap-3 lg:grid-cols-2 lg:grid-rows-[auto_1fr] lg:gap-5">
             <section ref={stage} className="scroll-mt-20" aria-label={`How to sign ${sign.gloss}`}>
-              <SignStage sign={sign} tint={isGraded(sign) ? tint : undefined} className="h-52 sm:h-80 lg:aspect-[4/3] lg:h-auto" />
+              <SignStage sign={sign} tint={isTracked(sign) ? tint : undefined} className="h-52 sm:h-80 lg:aspect-[4/3] lg:h-auto" />
             </section>
-            {/* On phones a graded sign keeps hand and camera together, with the words below. */}
-            <section aria-label="In words" className={`lg:order-none lg:col-start-1 ${isGraded(sign) ? 'order-last' : ''}`}>
+            {/* On phones a sign the camera follows keeps hand and camera together, with the words below. */}
+            <section aria-label="In words" className={`lg:order-none lg:col-start-1 ${isTracked(sign) ? 'order-last' : ''}`}>
               <h2 className="text-3xl font-bold">{sign.gloss}</h2>
               {sign.location && <p className="mt-1 font-semibold text-accent">{sign.location}</p>}
               <p className="mt-1 text-lg leading-snug">{sign.description}</p>
               <p className="mt-1 text-mute">Remember it: {sign.mnemonic}</p>
             </section>
             <section aria-label="Your turn" className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
-              {isGraded(sign) ? (
+              {isTracked(sign) ? (
+                <>
                 <CoachCamera sign={sign} onStart={() => { if (innerWidth < 1024) stage.current?.scrollIntoView({ behavior: 'smooth' }); }} onTint={setTint} onPass={mark} />
+                {!isGraded(sign) && <TrackNote sign={sign} />}
+                {!isGraded(sign) && !passed && <button className="btn-quiet mt-3" onClick={() => mark(0)}>I’ve practised it</button>}
+                </>
               ) : (
                 <div className="panel p-6">
-                  <h2 className="text-2xl font-bold">{sign.twoHanded ? 'Copy it with both hands' : 'Copy it in a mirror'}</h2>
+                  <h2 className="text-2xl font-bold">Copy it in a mirror</h2>
                   <p className="mt-2 text-lg text-mute">
-                    {language.unchecked
-                      ? 'The camera can only check American signs so far, so check yourself against the picture. Left-handed? Swap your hands over.'
-                      : 'Where you make this sign, and the look on your face, matter as much as the hand. The camera can’t judge those yet, so check yourself.'}
+                    Where you make this sign, and the look on your face, matter as much as the hand. The camera can’t judge those yet, so check yourself.
                   </p>
                   <button className={`mt-5 ${passed ? 'btn-quiet' : 'btn-main'}`} disabled={passed} onClick={() => mark(0)}>
                     {passed ? <><Check className="h-5 w-5" /> Done</> : 'I’ve practised it'}

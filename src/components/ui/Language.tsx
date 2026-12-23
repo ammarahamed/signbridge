@@ -9,13 +9,13 @@ export function useLanguage() {
   return getLanguage(id) ?? signLanguages[0];
 }
 
-export function LanguagePicker({ className = '' }: { className?: string }) {
+export function LanguagePicker({ className = '', onPick, shown }: { className?: string; onPick?: () => void; /** The language on the page, if it isn't the saved one. */ shown?: string }) {
   const now = useLanguage();
   const set = useProgressStore(s => s.setLanguage);
   return (
     <div className={`flex flex-wrap gap-1.5 ${className}`} role="group" aria-label="Sign language">
       {signLanguages.map(l => (
-        <button key={l.id} className="chip" aria-pressed={l.id === now.id} aria-label={l.name} onClick={() => set(l.id)}>
+        <button key={l.id} className="chip" aria-pressed={l.id === (shown ?? now.id)} aria-label={l.name} onClick={() => { set(l.id); onPick?.(); }}>
           {l.name.replace(' Sign Language', '')}
         </button>
       ))}

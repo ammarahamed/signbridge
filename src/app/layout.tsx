@@ -25,7 +25,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   ...pageMeta(
     "Learn sign language free, with a camera that coaches you | SignBridge",
-    "Learn the American, British and Indian Sign Language alphabets and numbers. In ASL, sign to your camera and see what to fix. Free, with no sign-up.",
+    "Learn the American, British and Indian Sign Language alphabets and numbers. Sign to your camera with one hand or both and see what to fix. Free, with no sign-up.",
     "/",
   ),
 };

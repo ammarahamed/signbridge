@@ -26,7 +26,7 @@ const SMOOTH_MS = 140;
 const MOVE_TIMEOUT_MS = 3500;
 
 export const isMotion = (gloss: string) => gloss === 'J' || gloss === 'Z';
-/** The camera can only check ASL letters and numbers: it has learned no other handshapes. */
+/** The trained model knows ASL letters and numbers only. Other signs go to pair-coach.ts. */
 export const isGraded = (sign: { language: string; gloss: string }) => sign.language === 'asl' && /^[A-Z0-9]$/.test(sign.gloss);
 
 // What to change when the hand looks like `key[1]` but should be `key[0]`.

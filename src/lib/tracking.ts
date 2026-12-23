@@ -1,7 +1,11 @@
 import type { Landmark } from '@/lib/signs/types';
 
 export interface HandTracker {
-  detectForVideo(video: HTMLVideoElement, timestamp: number): { landmarks: { x: number; y: number; z: number }[][] };
+  detectForVideo(video: HTMLVideoElement, timestamp: number): {
+    landmarks: { x: number; y: number; z: number }[][];
+    /** 'Left' or 'Right' for each hand found: the person's own side, as long as the picture isn't mirrored. */
+    handedness: { categoryName: string }[][];
+  };
 }
 
 let tracker: Promise<HandTracker> | null = null;
@@ -18,7 +22,7 @@ export function loadTracker(): Promise<HandTracker> {
         delegate,
       },
       runningMode: 'VIDEO',
-      numHands: 1,
+      numHands: 2,
       minHandDetectionConfidence: 0.5,
       minTrackingConfidence: 0.5,
     });

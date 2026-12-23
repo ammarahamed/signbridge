@@ -10,9 +10,9 @@ Hold up an American sign and each finger lights up from red to green, with a sho
 
 | Language | Status |
 | --- | --- |
-| American Sign Language (ASL) | 26 letters, numbers 0 to 9, and 5 first words. The camera checks letters and numbers. Words are watch and copy. |
-| British Sign Language (BSL) | Early version. 26 letters and numbers 0 to 9, to watch and copy. Drawn from published charts, not yet checked by a Deaf signer. |
-| Indian Sign Language (ISL) | Early version. 26 letters and numbers 0 to 9, to watch and copy. Drawn from the ISLRTC chart, not yet checked by a Deaf signer. |
+| American Sign Language (ASL) | 26 letters, numbers 0 to 9, and 5 first words. The camera checks letters and numbers, on either hand. Words are watch and copy. |
+| British Sign Language (BSL) | Early version. 26 letters and numbers 0 to 9, with an early two-hand camera check. Drawn from published charts, not yet checked by a Deaf signer. |
+| Indian Sign Language (ISL) | Early version. 26 letters and numbers 0 to 9, with an early two-hand camera check. Drawn from the ISLRTC chart, not yet checked by a Deaf signer. |
 | Sri Lankan Sign Language | Not started |
 
 Each of these is a separate language. A language keeps its "Early version" label until Deaf signers have checked every sign, so **if you sign, your help matters more than code**. See [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -41,8 +41,8 @@ Your build has no analytics or ad tags. `npm run build:cocoon` is only for mycoc
 ## How it works
 
 - `src/lib/signs/`: the languages, lessons and signs.
-- `src/lib/tracking.ts`: finds 21 points on your hand with MediaPipe, in the browser. The tracker is downloaded from Google and jsDelivr when the camera starts.
-- `src/lib/scoring/`: `letter-model.ts` is a small neural network that names the letter. `coach.ts` scores each finger, picks the tip and decides when a sign passes.
+- `src/lib/tracking.ts`: finds 21 points on each hand with MediaPipe, in the browser. The tracker is downloaded from Google and jsDelivr when the camera starts.
+- `src/lib/scoring/`: `letter-model.ts` is a small neural network that names the letter. `coach.ts` scores each finger, picks the tip and decides when a sign passes. `pair-coach.ts` compares both hands with the drawn sign for British and Indian signs. `hands-coach.ts` tells the hands apart and picks which coach to use.
 - `src/lib/hand/`: draws the 3D hand, bent to `hand-poses.json`.
 - `src/lib/signs/two-handed.ts`: builds two-handed signs by saying how each hand is turned and where they touch.
 - `training/`: the Python scripts that made the model and the hand poses.

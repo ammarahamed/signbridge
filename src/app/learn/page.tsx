@@ -25,7 +25,7 @@ export default function LearnPage() {
           <LanguagePicker />
           <h1 className="mt-5 text-3xl font-bold tracking-tight sm:text-4xl">Learn {language.name}</h1>
           <p className="mt-3 max-w-2xl text-lg text-mute">
-            {language.unchecked ? 'Look at the hands and copy them. The camera can’t check this language yet.' : 'Look at the hand, copy it, and let the camera check you.'} Each lesson ends with four quick questions.
+            {language.unchecked ? 'Look at the hands, copy them, and let the camera compare yours with the picture.' : 'Look at the hand, copy it, and let the camera check you.'} Each lesson ends with four quick questions.
           </p>
           {up && <Link href={up.href} className="btn-main mt-5">{lessons.some(l => completed.includes(l.id)) ? 'Continue' : 'Start'} with {up.title}</Link>}
           {language.unchecked && <DraftNote className="mt-6" />}

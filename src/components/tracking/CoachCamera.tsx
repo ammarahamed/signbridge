@@ -3,7 +3,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Loader2 } from 'lucide-react';
 import type { Landmark, SignSequence } from '@/lib/signs/types';
-import { Coach, type Feedback } from '@/lib/scoring/coach';
+import { HandsCoach, TwoHands, type HandsFeedback } from '@/lib/scoring/hands-coach';
 import { loadTracker, toLandmarks } from '@/lib/tracking';
 
 const PALM = [[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17]];
@@ -19,13 +19,12 @@ function heat(score: number): string {
 }
 const heatWord = (score: number) => (score >= 70 ? 'right' : score >= 50 ? 'nearly right' : 'needs fixing');
 const FINGER_NAMES = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
-const WAITING = { headline: 'Show your hand', tip: 'Hold it up so the whole hand is in the picture.' };
 
 interface Props {
   sign: SignSequence;
   /** Fires once per sign, with how sure the coach was (0-100). */
   onPass: (score: number) => void;
-  /** thumb..pinky, 1 = needs fixing. Lets the model hand point at the same finger. */
+  /** thumb..pinky, 1 = needs fixing, then the same for the other hand. Lets the drawn hands point at the same finger. */
   onTint?: (tint: number[]) => void;
   /** Fires when the picture appears, so the page can bring hand and camera into view together. */
   onStart?: () => void;
@@ -37,11 +36,11 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
   const canvas = useRef<HTMLCanvasElement>(null);
   const [state, setState] = useState<'off' | 'loading' | 'on'>('off');
   const [error, setError] = useState('');
-  const [fb, setFb] = useState<Feedback | null>(null);
-  const [words, setWords] = useState(WAITING);
+  const [fb, setFb] = useState<HandsFeedback | null>(null);
+  const [words, setWords] = useState(() => new HandsCoach(sign).waiting());
 
   // The frame loop outlives renders, so it reads everything that can change from here.
-  const live = useRef({ coach: new Coach(sign.gloss), onPass, onTint, passed: false });
+  const live = useRef({ coach: null as HandsCoach | null, hands: new TwoHands(), onPass, onTint, passed: false });
   const stream = useRef<MediaStream | null>(null);
   const raf = useRef(0);
   const run = useRef(0);
@@ -49,67 +48,73 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
 
   useEffect(() => { live.current.onPass = onPass; live.current.onTint = onTint; }, [onPass, onTint]);
   useEffect(() => {
-    live.current.coach = new Coach(sign.gloss);
+    const coach = new HandsCoach(sign);
+    live.current.coach = coach;
     live.current.passed = false;
     pending.current = { text: '', since: 0 };
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a new sign resets the running coach
     setFb(null);
-    setWords(WAITING);
+    setWords(coach.waiting());
     live.current.onTint?.([]);
-  }, [sign.gloss]);
+  }, [sign]);
 
-  const draw = useCallback((hand: Landmark[] | null, f: Feedback | null) => {
+  const draw = useCallback((hands: (Landmark[] | null)[], f: HandsFeedback | null) => {
     const c = canvas.current, v = video.current;
     if (!c || !v) return;
     if (c.width !== v.videoWidth) { c.width = v.videoWidth; c.height = v.videoHeight; }
     const ctx = c.getContext('2d')!;
     ctx.clearRect(0, 0, c.width, c.height);
-    if (!hand) return;
-    const u = c.width / 640, at = (i: number) => [hand[i][0] * c.width, hand[i][1] * c.height] as const;
-    const line = (joints: number[], width: number, colour: string) => {
-      ctx.strokeStyle = colour;
-      ctx.lineWidth = width * u;
-      ctx.beginPath();
-      joints.forEach((j, k) => (k ? ctx.lineTo(...at(j)) : ctx.moveTo(...at(j))));
-      ctx.stroke();
-    };
-    const dot = (i: number, r: number, colour: string) => {
-      ctx.fillStyle = colour;
-      ctx.beginPath();
-      ctx.arc(...at(i), r * u, 0, Math.PI * 2);
-      ctx.fill();
-    };
-    ctx.lineCap = ctx.lineJoin = 'round';
-    const colours = FINGERS.map((_, i) => (f ? heat(f.scores[i]) : '#f4efe3'));
-    // A dark edge keeps the lines readable over skin and bright rooms.
-    for (const l of [...PALM, ...FINGERS]) line(l, 8, 'rgb(6 14 10 / .55)');
-    for (const l of PALM) line(l, 3, 'rgb(244 239 227 / .85)');
-    FINGERS.forEach((l, i) => line(l, 5, colours[i]));
-    FINGERS.forEach((l, i) => l.forEach((j, k) => {
-      if (!j) return;
-      const r = k === l.length - 1 ? 4.8 : 3.6;
-      dot(j, r + 1, 'rgb(6 14 10 / .55)');
-      dot(j, r, colours[i]);
-    }));
-    dot(0, 4, '#f4efe3');
+    const u = c.width / 640;
+    hands.forEach((hand, n) => {
+      if (!hand) return;
+      const at = (i: number) => [hand[i][0] * c.width, hand[i][1] * c.height] as const;
+      const line = (joints: number[], width: number, colour: string) => {
+        ctx.strokeStyle = colour;
+        ctx.lineWidth = width * u;
+        ctx.beginPath();
+        joints.forEach((j, k) => (k ? ctx.lineTo(...at(j)) : ctx.moveTo(...at(j))));
+        ctx.stroke();
+      };
+      const dot = (i: number, r: number, colour: string) => {
+        ctx.fillStyle = colour;
+        ctx.beginPath();
+        ctx.arc(...at(i), r * u, 0, Math.PI * 2);
+        ctx.fill();
+      };
+      ctx.lineCap = ctx.lineJoin = 'round';
+      const colours = FINGERS.map((_, i) => (f?.hands[n] ? heat(f.hands[n]![i]) : '#f4efe3'));
+      // A dark edge keeps the lines readable over skin and bright rooms.
+      for (const l of [...PALM, ...FINGERS]) line(l, 8, 'rgb(6 14 10 / .55)');
+      for (const l of PALM) line(l, 3, 'rgb(244 239 227 / .85)');
+      FINGERS.forEach((l, i) => line(l, 5, colours[i]));
+      FINGERS.forEach((l, i) => l.forEach((j, k) => {
+        if (!j) return;
+        const r = k === l.length - 1 ? 4.8 : 3.6;
+        dot(j, r + 1, 'rgb(6 14 10 / .55)');
+        dot(j, r, colours[i]);
+      }));
+      dot(0, 4, '#f4efe3');
+    });
   }, []);
 
-  const onHand = useCallback((hand: Landmark[] | null, aspect: number, now: number) => {
-    const l = live.current;
-    if (!hand) {
-      if (!l.passed) { l.coach.lost(); setFb(null); setWords(WAITING); l.onTint?.([]); }
-      draw(null, null);
+  const onHands = useCallback((found: Landmark[][], aspect: number, now: number) => {
+    const l = live.current, coach = l.coach;
+    if (!coach) return;
+    const hands = l.hands.update(found, now);
+    if (!hands.some(Boolean)) {
+      if (!l.passed) { coach.lost(); setFb(null); setWords(coach.waiting()); l.onTint?.([]); }
+      draw([], null);
       return;
     }
-    const f = l.coach.update(hand, aspect, now);
+    const f = coach.update(hands, aspect, now);
     setFb(f);
-    draw(hand, f);
+    draw(hands, f);
     // Keep advice on screen long enough to read. Good news shows at once.
     const p = pending.current, text = f.headline + f.tip;
     if (p.text !== text) pending.current = { text, since: now };
     if (f.passed || f.match >= 0.6 || now - pending.current.since > 350) {
       setWords(w => (w.headline + w.tip === text ? w : { headline: f.headline, tip: f.tip }));
-      l.onTint?.(f.fingers.map(x => (x === 'fix' && !f.passed ? 1 : 0)));
+      l.onTint?.(f.tint);
     }
     if (f.passed && !l.passed) { l.passed = true; l.onPass(Math.round(f.match * 100)); }
   }, [draw]);
@@ -119,9 +124,11 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
     cancelAnimationFrame(raf.current);
     stream.current?.getTracks().forEach(t => t.stop());
     stream.current = null;
+    live.current.hands.clear();
+    live.current.coach?.lost();
     setState('off');
     setFb(null);
-    setWords(WAITING);
+    if (live.current.coach) setWords(live.current.coach.waiting());
   }, []);
   useEffect(() => stop, [stop]);
 
@@ -148,8 +155,7 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
         if (v.videoWidth && v.currentTime !== lastTime) {
           lastTime = v.currentTime;
           const now = performance.now();
-          const found = tracker.detectForVideo(v, now).landmarks[0];
-          onHand(found ? toLandmarks(found) : null, v.videoWidth / v.videoHeight, now);
+          onHands(tracker.detectForVideo(v, now).landmarks.map(toLandmarks), v.videoWidth / v.videoHeight, now);
         }
         raf.current = requestAnimationFrame(tick);
       };
@@ -179,7 +185,7 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
               <><Loader2 className="h-9 w-9 animate-spin text-accent" /><p className="text-mute">Starting the camera. The first time takes a few seconds.</p></>
             ) : (
               <>
-                <p className="max-w-xs text-lg font-medium" role={error ? 'alert' : undefined}>{error || `Sign ${sign.gloss} and see what to fix`}</p>
+                <p className="max-w-xs text-lg font-medium" role={error ? 'alert' : undefined}>{error || `Sign ${sign.gloss}${sign.twoHanded ? ' with both hands' : ''} and see what to fix`}</p>
                 <button onClick={start} className="btn-main"><Camera className="h-5 w-5" /> {error ? 'Try again' : 'Start camera'}</button>
                 {!error && <p className="max-w-xs text-sm text-mute">Your video stays on this device. Nothing is recorded or uploaded.</p>}
               </>
@@ -196,20 +202,25 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
         <div className={`h-2 overflow-hidden rounded-full ${good ? 'bg-[#062010]/20' : 'bg-panel-2'}`}>
           <div className={`h-full rounded-full ${good ? 'bg-[#062010]' : 'bg-accent'}`} style={{ width: `${Math.round((fb?.progress ?? 0) * 100)}%` }} />
         </div>
-        <ul className="mt-4 grid grid-cols-5 gap-2 text-xs sm:text-sm" aria-label="Finger check">
-          {FINGER_NAMES.map((n, i) => {
-            const score = fb?.scores[i];
-            const fix = score !== undefined && score < 50 && !good;
-            return (
-              <li key={n} className={fix ? 'font-semibold' : good ? '' : 'text-mute'}>
-                {n}<span className="sr-only">{score === undefined ? '' : ` ${heatWord(score)}`}</span>
-                <span aria-hidden className={`mt-1.5 block h-2 overflow-hidden rounded-full ${good ? 'bg-[#062010]/20' : 'bg-panel-2'}`}>
-                  {score !== undefined && <span className="block h-full rounded-full" style={{ width: `${score}%`, background: good ? '#062010' : heat(score) }} />}
-                </span>
-              </li>
-            );
-          })}
-        </ul>
+        {(!sign.twoHanded ? [''] : fb?.leftHanded ? ['Left hand', 'Right hand'] : ['Right hand', 'Left hand']).map((side, n) => (
+          <div key={n} className="mt-4">
+            {side && <p className={`mb-1.5 text-sm font-semibold ${good ? '' : 'text-paper'}`}>{side}</p>}
+            <ul className="grid grid-cols-5 gap-2 text-xs sm:text-sm" aria-label={side ? `${side}: finger check` : 'Finger check'}>
+              {FINGER_NAMES.map((name, i) => {
+                const score = fb?.rows[n]?.[i];
+                const fix = score !== undefined && score < 50 && !good;
+                return (
+                  <li key={name} className={fix ? 'font-semibold' : good ? '' : 'text-mute'}>
+                    {name}<span className="sr-only">{score === undefined ? '' : ` ${heatWord(score)}`}</span>
+                    <span aria-hidden className={`mt-1.5 block h-2 overflow-hidden rounded-full ${good ? 'bg-[#062010]/20' : 'bg-panel-2'}`}>
+                      {score !== undefined && <span className="block h-full rounded-full" style={{ width: `${score}%`, background: good ? '#062010' : heat(score) }} />}
+                    </span>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
+        ))}
       </div>
     </div>
   );

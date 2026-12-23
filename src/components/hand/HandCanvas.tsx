@@ -12,7 +12,7 @@ interface Props {
   speed?: number;
   /** Let people drag (or use arrow keys) to turn the hand. */
   interactive?: boolean;
-  /** thumb..pinky: 1 marks a finger to fix. */
+  /** thumb..pinky: 1 marks a finger to fix. Five more for the other hand of a two-handed sign. */
   tint?: number[];
   /** Fixed framing, so the hand doesn't jump in size as a word is spelled. */
   frame?: HandFrame;

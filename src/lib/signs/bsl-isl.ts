@@ -4,7 +4,7 @@ import { TWO_HANDED as T, facing } from './two-handed';
 
 // British and Indian fingerspelling, drawn from published alphabet charts (see
 // NOTICE). They have not been checked by a Deaf signer yet, the app says so, and
-// the camera does not grade them. Found a mistake? Fix the text here or the hands
+// the camera only compares hands with these drawings. Found a mistake? Fix the text here or the hands
 // in two-handed.ts.
 
 const POSES = handPoses as unknown as Record<string, Landmark[]>;

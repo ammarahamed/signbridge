@@ -41,7 +41,7 @@ export default function HomePage() {
         <div className="lg:pt-6">
           <h1 className="text-[2.6rem] font-bold leading-[1.04] tracking-tight sm:text-6xl">Start with your own name.</h1>
           <p className="mt-5 max-w-lg text-lg text-mute sm:text-xl">
-            Fingerspelling is how signers share names. Type yours and copy the hands. In American Sign Language, your camera checks each letter.
+            Fingerspelling is how signers share names. Type yours and copy the hands. Your camera follows both hands and shows you what to fix.
           </p>
           <LanguagePicker className="mt-7" />
           <label htmlFor="name" className="mt-5 block font-semibold">Your name</label>
