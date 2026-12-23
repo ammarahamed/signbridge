@@ -1,0 +1,25 @@
+SignBridge
+Copyright 2026 Cocoon
+
+Licensed under the Apache License, Version 2.0. See LICENSE.
+
+This product includes third-party material under its own licences:
+
+- The practice coach and the letter hands are built from the ASL Now! dataset
+  (MIT License), https://huggingface.co/datasets/sid220/asl-now-fingerspelling
+- The hand model is adapted from "generic-hand" in WebXR Input Profiles
+  (MIT License, Copyright (c) 2019 Amazon),
+  https://github.com/immersive-web/webxr-input-profiles
+- The British and Indian letters were drawn by us, with no recordings. We checked
+  the shapes against the two-handed alphabet chart by Neil Evans (public domain,
+  Wikimedia Commons) and the English alphabet chart from the Indian Sign Language
+  Research and Training Centre. No chart images are included.
+- Hand tracking uses MediaPipe by Google (Apache License 2.0). It is loaded
+  when the camera starts and is not included in this repository.
+
+The full MIT text is in public/credits.txt.
+
+Photos on mycocoon.life come from Pexels, are not covered by this licence, and are
+not included in this repository.
+
+The Cocoon name and "cocoon." logo are not covered by the licence (section 6).

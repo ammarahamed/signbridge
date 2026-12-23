@@ -1,0 +1,65 @@
+@import "tailwindcss";
+
+/* SignBridge is a dark brand: `dark:` utilities always apply. */
+@custom-variant dark (&:where(.dark, .dark *));
+
+:root {
+  --ink: #0b1410;
+  --panel: #131f19;
+  --panel-2: #1b2a22;
+  --line: #2a3b32;
+  --paper: #f4efe3;
+  --mute: #a8b6ad;
+  --stage: #eee4cf;
+  --stage-ink: #1c261f;
+  --accent: #1dda63;
+  --fix: #ff9a5c;
+}
+
+@theme inline {
+  --color-ink: var(--ink);
+  --color-panel: var(--panel);
+  --color-panel-2: var(--panel-2);
+  --color-line: var(--line);
+  --color-paper: var(--paper);
+  --color-mute: var(--mute);
+  --color-stage: var(--stage);
+  --color-stage-ink: var(--stage-ink);
+  --color-accent: var(--accent);
+  --color-fix: var(--fix);
+  --color-background: var(--ink);
+  --color-foreground: var(--paper);
+  --font-sans: var(--font-space-grotesk);
+}
+
+body { background: var(--ink); color: var(--paper); }
+
+@layer base {
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 3px; border-radius: 6px; }
+  button { cursor: pointer; }
+  button:disabled { cursor: not-allowed; }
+  h1, h2, h3 { text-wrap: balance; }
+  p { text-wrap: pretty; }
+}
+
+@layer components {
+  .wrap { @apply mx-auto w-full max-w-6xl px-4 sm:px-6 lg:px-8; }
+  .btn, .btn-main, .btn-quiet { @apply inline-flex min-h-11 items-center justify-center gap-2 rounded-xl px-5 py-2.5 font-semibold transition-colors; }
+  .btn-main { @apply bg-accent text-[#062010] hover:bg-[#4be985]; }
+  .btn-quiet { @apply border border-line bg-panel text-paper hover:bg-panel-2; }
+  .chip { @apply inline-flex min-h-10 items-center justify-center rounded-lg border border-line bg-panel px-3.5 text-sm font-medium text-paper transition-colors hover:bg-panel-2; }
+  .chip[aria-pressed="true"], .chip[aria-current="true"] { @apply border-accent bg-accent text-[#062010]; }
+  .panel { @apply rounded-2xl border border-line bg-panel; }
+  .field { @apply w-full rounded-xl border border-line bg-panel px-4 py-3 text-lg text-paper placeholder:text-mute/80; }
+}
+
+/* Capture studio countdown digit. */
+@keyframes ping-once { 0% { transform: scale(1.6); opacity: 0; } 40%, 100% { transform: scale(1); opacity: 1; } }
+.animate-ping-once { animation: ping-once 0.5s ease-out; }
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; transition-duration: 0.01ms !important; }
+}
+
+.strip { scrollbar-width: none; }
+.strip::-webkit-scrollbar { display: none; }
