@@ -41,7 +41,7 @@ Your build has no analytics or ad tags. `npm run build:cocoon` is only for mycoc
 ## How it works
 
 - `src/lib/signs/`: the languages, lessons and signs.
-- `src/lib/scoring/level.ts`: how close a sign must be to pass. Everyone starts on Easy (65%) and can switch to Exact (85%).
+- `src/lib/scoring/level.ts`: how close a sign must be to pass. Everyone starts on Easy (80%) and can switch to Exact (85%).
 - `src/lib/tracking.ts`: finds 21 points on each hand with MediaPipe, in the browser. The tracker is downloaded from Google and jsDelivr when the camera starts.
 - `src/lib/scoring/`: `letter-model.ts` is a small neural network that names the letter. `coach.ts` scores each finger, picks the tip and decides when a sign passes. `pair-coach.ts` compares both hands with the drawn sign for British and Indian signs. `hands-coach.ts` tells the hands apart and picks which coach to use.
 - `src/lib/hand/`: draws the 3D hand, bent to `hand-poses.json`.

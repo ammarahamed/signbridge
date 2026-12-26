@@ -3,7 +3,7 @@ import { useSyncExternalStore } from 'react';
 /** How close a sign must be to pass. Everyone starts on easy and can turn it up. */
 export type Level = 'easy' | 'exact';
 /** The share of the way there, 0..1, that passes. The number on screen uses the same scale. */
-export const PASS: Record<Level, number> = { easy: 0.65, exact: 0.85 };
+export const PASS: Record<Level, number> = { easy: 0.8, exact: 0.85 };
 export const HOLD_MS: Record<Level, number> = { easy: 350, exact: 600 };
 
 /** Turns a measurement into 0..1 through [measured, closeness] points, in order of `measured`. */

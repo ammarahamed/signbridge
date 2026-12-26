@@ -23,7 +23,7 @@ const FINGERS = ['thumb', 'index finger', 'middle finger', 'ring finger', 'pinky
 const FIX_BELOW = 50;
 const MATCH_AT = 0.6; // confidence needed. On unseen recordings a wrong letter reached this about 1 time in 1,000.
 // On the easy level a hand that is roughly right passes too, unless it is clearly another sign.
-const EASY_AT = 0.4, EASY_FINGERS = 65, NO_FINGER_UNDER = 40, CLEARLY_OTHER = 0.45;
+const EASY_AT = 0.55, EASY_FINGERS = 92, NO_FINGER_UNDER = 40, CLEARLY_OTHER = 0.45;
 const SMOOTH_MS = 140;
 const MOVE_TIMEOUT_MS = 3500;
 
@@ -173,7 +173,7 @@ export class Coach {
     this.near = this.near === null ? near : this.near + (near - this.near) * k;
     const good = sure >= MATCH_AT || (this.level === 'easy' && !other && (sure >= EASY_AT || (this.near >= EASY_FINGERS && Math.min(...raw5) >= NO_FINGER_UNDER)));
     // How close: by the model when it is sure, by the fingers otherwise. It always agrees with the verdict.
-    const close = sure >= MATCH_AT ? scale(sure, [[MATCH_AT, PASS.exact], [1, 1]]) : scale(this.near, [[0, 0.05], [EASY_FINGERS, PASS.easy], [100, PASS.exact - 0.01]]);
+    const close = sure >= MATCH_AT ? scale(sure, [[MATCH_AT, PASS.exact], [1, 1]]) : scale(this.near, [[0, 0.05], [65, 0.65], [100, 0.84]]);
     const match = good ? Math.max(PASS[this.level], close) : Math.min(PASS[this.level] - (other ? 0.15 : 0.01), close);
     const looksLike = !good && topName !== this.shape && topName !== 'none' && this.smooth[top] >= 0.5 ? topName : null;
     const now5 = this.scoreFingers(raw5, good, looksLike);

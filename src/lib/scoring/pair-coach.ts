@@ -19,7 +19,8 @@ export interface PairFeedback {
   leftHanded: boolean;
 }
 
-const REACH: Record<Level, number> = { easy: 2.2, exact: 1.2 };    // how far off, in finger-bone lengths, still counts as the sign
+const REACH: Record<Level, number> = { easy: 1.45, exact: 1.2 };   // how far off, in finger-bone lengths, still counts as the sign. Each is where CLOSENESS reads that level's PASS
+const CLOSENESS: [number, number][] = [[0.3, 1], [1.2, 0.85], [2.2, 0.65], [4.2, 0]]; // how far off, to the score shown
 const MARGIN: Record<Level, number> = { easy: 0.25, exact: 0.15 }; // how much nearer another sign may be before it wins
 const START_MS = 200, END_MS = 120, MOVE_TIMEOUT_MS = 4000, SMOOTH_MS = 120;
 const FIX_BELOW = 50;
@@ -166,7 +167,7 @@ export class PairCoach {
     const clear = this.steps.length > 1 ? f.error < fit(views, this.steps[1 - this.step]).error - STEP_GAP[this.level] : f.error <= near + margin;
     const good = this.smooth <= REACH[this.level] && clear;
     // The number shown must agree with the verdict: when another sign fits better, it drops well below the pass mark.
-    const close = scale(this.smooth, [[0.3, 1], [REACH.exact, PASS.exact], [REACH.easy, PASS.easy], [REACH.easy + 2, 0]]);
+    const close = scale(this.smooth, CLOSENESS);
     const rivalry = clear ? 0.01 : 0.08 + 0.4 * Math.min(1, Math.max(0, f.error - near - margin));
     const match = good ? close : Math.min(close, PASS[this.level] - rivalry);
 
