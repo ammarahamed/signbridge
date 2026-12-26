@@ -4,6 +4,8 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import { Camera, Loader2 } from 'lucide-react';
 import type { Landmark, SignSequence } from '@/lib/signs/types';
 import { HandsCoach, TwoHands, type HandsFeedback } from '@/lib/scoring/hands-coach';
+import { PASS, setLevel, useLevel } from '@/lib/scoring/level';
+import { useProgressStore } from '@/lib/storage/progress-store';
 import { SecondLook, expectHands, loadTracker, toLandmarks } from '@/lib/tracking';
 
 const PALM = [[0,5],[0,9],[0,13],[0,17],[5,9],[9,13],[13,17]];
@@ -18,6 +20,7 @@ function heat(score: number): string {
   return `rgb(${lo.map((v, k) => Math.round(v + (hi[k] - v) * t)).join(' ')})`;
 }
 const heatWord = (score: number) => (score >= 70 ? 'right' : score >= 50 ? 'nearly right' : 'needs fixing');
+const HANG_OF_IT = 10; // right signs on the easy level before we suggest the exact one
 const FINGER_NAMES = ['Thumb', 'Index', 'Middle', 'Ring', 'Pinky'];
 
 interface Props {
@@ -46,6 +49,9 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
   const [error, setError] = useState('');
   const [fb, setFb] = useState<HandsFeedback | null>(null);
   const [words, setWords] = useState(() => new HandsCoach(sign).waiting());
+  const [got, setGot] = useState<number | null>(null); // how close the passing go was
+  const level = useLevel();
+  const ready = useProgressStore(s => Object.values(s.signsLearned).reduce((n, x) => n + (x.bestScore ? x.attempts : 0), 0) >= HANG_OF_IT);
 
   // The frame loop outlives renders, so it reads everything that can change from here.
   const live = useRef({ coach: null as HandsCoach | null, hands: new TwoHands(), look: null as SecondLook | null, onPass, onTint, passed: false });
@@ -56,16 +62,17 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
 
   useEffect(() => { live.current.onPass = onPass; live.current.onTint = onTint; }, [onPass, onTint]);
   useEffect(() => {
-    const coach = new HandsCoach(sign);
+    const coach = new HandsCoach(sign, level);
     live.current.coach = coach;
     if (stream.current) void prepare(live.current, sign.twoHanded);
     live.current.passed = false;
     pending.current = { text: '', since: 0 };
     // eslint-disable-next-line react-hooks/set-state-in-effect -- a new sign resets the running coach
     setFb(null);
+    setGot(null);
     setWords(coach.waiting());
     live.current.onTint?.([]);
-  }, [sign]);
+  }, [sign, level]);
 
   const draw = useCallback((hands: (Landmark[] | null)[], f: HandsFeedback | null) => {
     const c = canvas.current, v = video.current;
@@ -121,11 +128,11 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
     // Keep advice on screen long enough to read. Good news shows at once.
     const p = pending.current, text = f.headline + f.tip;
     if (p.text !== text) pending.current = { text, since: now };
-    if (f.passed || f.match >= 0.6 || now - pending.current.since > 350) {
+    if (f.passed || f.headline === 'Hold it there' || now - pending.current.since > 350) {
       setWords(w => (w.headline + w.tip === text ? w : { headline: f.headline, tip: f.tip }));
       l.onTint?.(f.tint);
     }
-    if (f.passed && !l.passed) { l.passed = true; l.onPass(Math.round(f.match * 100)); }
+    if (f.passed && !l.passed) { l.passed = true; const score = Math.round(f.match * 100); setGot(score); l.onPass(score); }
   }, [draw]);
 
   const stop = useCallback(() => {
@@ -186,6 +193,7 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
   };
 
   const on = state === 'on';
+  const close = got ?? Math.round((fb?.match ?? 0) * 100), need = Math.round(PASS[level] * 100);
   const good = !!fb && (fb.passed || fb.headline === 'Hold it there');
   return (
     <div className={`flex flex-col ${className}`}>
@@ -212,9 +220,22 @@ export function CoachCamera({ sign, onPass, onTint, onStart, className = '' }: P
           <p className="text-xl font-bold sm:text-2xl">{on ? words.headline : 'Your coach'}</p>
           <p className={`mt-1 leading-snug ${good ? '' : 'text-mute'}`}>{on ? words.tip : 'Start the camera and tips appear here as you sign.'}</p>
         </div>
-        <div className={`h-2 overflow-hidden rounded-full ${good ? 'bg-[#062010]/20' : 'bg-panel-2'}`}>
-          <div className={`h-full rounded-full ${good ? 'bg-[#062010]' : 'bg-accent'}`} style={{ width: `${Math.round((fb?.progress ?? 0) * 100)}%` }} />
+        <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 text-sm font-semibold">
+          <p className="text-lg">{close}% there</p>
+          <div className="flex gap-1.5" role="group" aria-label="How close is close enough">
+            {(['easy', 'exact'] as const).map(l => (
+              <button key={l} onClick={() => setLevel(l)} aria-pressed={level === l}
+                className={`min-h-10 rounded-lg border px-3 font-medium ${level === l ? (good ? 'border-[#062010] bg-[#062010] text-accent' : 'border-accent bg-accent text-[#062010]') : good ? 'border-[#062010]/50' : 'border-line text-paper hover:bg-panel-2'}`}>
+                {l === 'easy' ? 'Easy' : 'Exact'} {Math.round(PASS[l] * 100)}%
+              </button>
+            ))}
+          </div>
         </div>
+        <div className={`relative mt-2.5 h-2.5 rounded-full ${good ? 'bg-[#062010]/20' : 'bg-panel-2'}`} aria-hidden>
+          <div className="h-full rounded-full" style={{ width: `${close}%`, background: good ? '#062010' : heat(Math.min(73, (close / need) * 73)) }} />
+          <span className={`absolute -inset-y-1 w-0.5 rounded-full ${good ? 'bg-[#062010]' : 'bg-paper'}`} style={{ left: `${need}%` }} />
+        </div>
+        {level === 'easy' && ready && <p className={`mt-2.5 text-sm ${good ? '' : 'text-mute'}`}>You’re getting the hang of it. Try Exact when you’re ready.</p>}
         {(!sign.twoHanded ? [''] : fb?.leftHanded ? ['Left hand', 'Right hand'] : ['Right hand', 'Left hand']).map((side, n) => (
           <div key={n} className="mt-4">
             {side && <p className={`mb-1.5 text-sm font-semibold ${good ? '' : 'text-paper'}`}>{side}</p>}

@@ -1,9 +1,10 @@
 import type { Landmark } from '@/lib/signs/types';
 import { CLASSES, FINGER_OPENNESS, classify, dist, fingerScores, normalizeHand, tellingFinger } from './letter-model';
+import { HOLD_MS, PASS, scale, type Level } from './level';
 
 export type FingerState = 'ok' | 'fix';
 export interface Feedback {
-  /** 0..1, how sure we are that the target sign is being shown right now. */
+  /** 0..1, how close this is to the target sign right now. PASS says how much is enough. */
   match: number;
   /** 0..1, how much of the steady hold (or of the movement) is done. */
   progress: number;
@@ -21,7 +22,8 @@ export interface Feedback {
 const FINGERS = ['thumb', 'index finger', 'middle finger', 'ring finger', 'pinky'];
 const FIX_BELOW = 50;
 const MATCH_AT = 0.6; // confidence needed. On unseen recordings a wrong letter reached this about 1 time in 1,000.
-const HOLD_MS = 600;
+// On the easy level a hand that is roughly right passes too, unless it is clearly another sign.
+const EASY_AT = 0.4, EASY_FINGERS = 65, NO_FINGER_UNDER = 40, CLEARLY_OTHER = 0.45;
 const SMOOTH_MS = 140;
 const MOVE_TIMEOUT_MS = 3500;
 
@@ -129,6 +131,7 @@ const NUMBER_CLASSES = '0123456789'.split('');
 /** Follows one attempt at one sign, frame by frame. Pure logic: no camera, no DOM. */
 export class Coach {
   private smooth: number[] | null = null;
+  private near: number | null = null;
   private heat: number[] | null = null;
   private last = 0;
   private held = 0;
@@ -139,14 +142,14 @@ export class Coach {
   private readonly shape: string;
   private readonly labels: string[];
 
-  constructor(readonly gloss: string) {
+  constructor(readonly gloss: string, private readonly level: Level = 'easy') {
     this.number = /^[0-9]$/.test(gloss);
     this.shape = gloss === 'J' ? 'I' : gloss === 'Z' ? '1' : gloss;
     this.labels = this.number ? NUMBER_CLASSES : CLASSES;
   }
 
   /** Call when no hand is visible. */
-  lost() { this.smooth = null; this.heat = null; this.held = 0; this.armed = 0; this.path = []; }
+  lost() { this.smooth = null; this.near = null; this.heat = null; this.held = 0; this.armed = 0; this.path = []; }
 
   update(raw: Landmark[], aspect: number, now: number): Feedback {
     const q = normalizeHand(raw, aspect);
@@ -159,15 +162,21 @@ export class Coach {
     this.smooth = this.smooth ? this.smooth.map((v, i) => v + (probs[i] - v) * k) : [...probs];
 
     // Z is drawn with a pointing hand, whichever way it is tilted.
-    const match = this.gloss === 'Z'
+    const sure = this.gloss === 'Z'
       ? Math.min(1, ['1', 'D', 'X'].reduce((t, c) => t + this.smooth![CLASSES.indexOf(c)], 0))
       : this.smooth[this.labels.indexOf(this.shape)] ?? 0;
-    const good = match >= MATCH_AT;
     let top = 0;
     this.smooth.forEach((v, i) => { if (v > this.smooth![top]) top = i; });
     const topName = this.labels[top];
+    const other = topName !== this.shape && topName !== 'none' && this.smooth[top] >= CLEARLY_OTHER;
+    const raw5 = this.rawFingers(q), near = raw5.reduce((a, v) => a + v, 0) / 5;
+    this.near = this.near === null ? near : this.near + (near - this.near) * k;
+    const good = sure >= MATCH_AT || (this.level === 'easy' && !other && (sure >= EASY_AT || (this.near >= EASY_FINGERS && Math.min(...raw5) >= NO_FINGER_UNDER)));
+    // How close: by the model when it is sure, by the fingers otherwise. It always agrees with the verdict.
+    const close = sure >= MATCH_AT ? scale(sure, [[MATCH_AT, PASS.exact], [1, 1]]) : scale(this.near, [[0, 0.05], [EASY_FINGERS, PASS.easy], [100, PASS.exact - 0.01]]);
+    const match = good ? Math.max(PASS[this.level], close) : Math.min(PASS[this.level] - (other ? 0.15 : 0.01), close);
     const looksLike = !good && topName !== this.shape && topName !== 'none' && this.smooth[top] >= 0.5 ? topName : null;
-    const now5 = this.scoreFingers(q, good, looksLike);
+    const now5 = this.scoreFingers(raw5, good, looksLike);
     this.heat = this.heat ? this.heat.map((v, i) => v + (now5[i] - v) * k) : now5;
     const scores = this.heat.map(Math.round);
     const fingers = now5.map((v): FingerState => (v < FIX_BELOW ? 'fix' : 'ok'));
@@ -175,8 +184,8 @@ export class Coach {
     if (isMotion(this.gloss)) return this.motion(raw, aspect, now, good, match, looksLike, fingers, scores, dt);
 
     this.held = good ? this.held + dt : Math.max(0, this.held - dt * 2);
-    if (this.held >= HOLD_MS) this.done = true;
-    const progress = this.done ? 1 : this.held / HOLD_MS;
+    if (this.held >= HOLD_MS[this.level]) this.done = true;
+    const progress = this.done ? 1 : this.held / HOLD_MS[this.level];
     if (this.done) return { match, progress, passed: true, looksLike: null, headline: `That’s ${this.gloss}`, tip: '', fingers, scores };
     if (good) return { match, progress, passed: false, looksLike: null, headline: 'Hold it there', tip: '', fingers, scores };
     return { match, progress, passed: false, looksLike, ...this.advice(looksLike, fingers, q), fingers, scores };
@@ -212,9 +221,8 @@ export class Coach {
     return this.openness(q, i) < FINGER_OPENNESS[this.shape][0][i];
   }
 
-  // The colours must agree with the verdict: a right sign has no cold fingers, and
-  // a hand that reads as something else always has one that says where to look.
-  private scoreFingers(q: Landmark[], good: boolean, looksLike: string | null): number[] {
+  /** 0-100 per finger, from the finger alone. */
+  private rawFingers(q: Landmark[]): number[] {
     let s = this.number ? null : fingerScores(q, this.shape);
     s ??= FINGERS.map((_, i) => {
       const want = NUMBER_UP[this.gloss]?.[i];
@@ -224,7 +232,13 @@ export class Coach {
         : (dist(q[0], q[4 + i * 4]) / dist(q[0], q[2 + i * 4]) - 1.12) * 3;
       return 60 + (want ? past : -past) * 90;
     });
-    s = s.map(v => Math.max(5, Math.min(100, v)));
+    return s.map(v => Math.max(5, Math.min(100, v)));
+  }
+
+  // The colours must agree with the verdict: a right sign has no cold fingers, and
+  // a hand that reads as something else always has one that says where to look.
+  private scoreFingers(raw: number[], good: boolean, looksLike: string | null): number[] {
+    const s = [...raw];
     if (good) return s.map(v => Math.max(72, v));
     if (looksLike && !this.number) { const i = tellingFinger(this.shape, looksLike); s[i] = Math.min(s[i], 35); }
     else if (s.every(v => v >= 70)) s[s.indexOf(Math.min(...s))] = 60;
@@ -253,7 +267,7 @@ export class Coach {
     }
     this.path.push({ x: (tip[0] * aspect) / this.unit, y: tip[1] / this.unit, t: now });
     const progress = this.gloss === 'J' ? traceJ(this.path) : traceZ(this.path);
-    if (progress >= 1) { this.done = true; return pass(); }
+    if (progress >= (this.level === 'easy' ? PASS.easy : 1)) { this.done = true; return pass(); }
     return { ...base, progress: 0.25 + progress * 0.75, passed: false, headline: 'Good start. Now move',
       tip: this.gloss === 'J' ? 'Swing your pinky down and round to draw the hook of a J.' : 'Draw a Z: across, down on a slant, and across again.' };
   }

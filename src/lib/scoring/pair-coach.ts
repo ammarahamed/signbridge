@@ -1,6 +1,7 @@
 import type { Landmark, SignPose, SignSequence } from '@/lib/signs/types';
 import { palmFrame, solve, sub, app, t3, type V3 } from '@/lib/hand/rig';
 import { dist, normalizeHand } from './letter-model';
+import { HOLD_MS, PASS, scale, type Level } from './level';
 
 // Checks British and Indian signs by comparing the hands on camera with the hands
 // we drew. Nothing here is learned from real signers: it measures the shape of each
@@ -18,12 +19,12 @@ export interface PairFeedback {
   leftHanded: boolean;
 }
 
-const REACH = 1.2;     // how far off, in finger-bone lengths, still counts as the sign
-const MARGIN = 0.15;   // how much nearer another sign may be before it wins
-const HOLD_MS = 600, START_MS = 200, END_MS = 120, MOVE_TIMEOUT_MS = 4000, SMOOTH_MS = 120;
+const REACH: Record<Level, number> = { easy: 2.2, exact: 1.2 };    // how far off, in finger-bone lengths, still counts as the sign
+const MARGIN: Record<Level, number> = { easy: 0.25, exact: 0.15 }; // how much nearer another sign may be before it wins
+const START_MS = 200, END_MS = 120, MOVE_TIMEOUT_MS = 4000, SMOOTH_MS = 120;
 const FIX_BELOW = 50;
 const NAMES = ['thumb', 'index finger', 'middle finger', 'ring finger', 'little finger'];
-const STEP_GAP = 0.25; // a moving sign must clearly be at its start, then clearly at its end
+const STEP_GAP: Record<Level, number> = { easy: 0.1, exact: 0.25 }; // a moving sign must clearly be at its start, then clearly at its end
 const CLOSE = 2;       // hands nearer than this are working together
 const TILTS = [0, -0.3, 0.3];
 
@@ -113,7 +114,7 @@ export class PairCoach {
   private last = 0; private held = 0; private step = 0; private since = 0; private done = false;
 
   /** `set` is every sign this one could be confused with. */
-  constructor(readonly sign: SignSequence, set: SignSequence[]) {
+  constructor(readonly sign: SignSequence, set: SignSequence[], private readonly level: Level = 'easy') {
     this.two = sign.twoHanded;
     const { poses } = sign;
     this.steps = (poses.length > 1 ? [poses[0], poses[poses.length - 1]] : [poses[0]]).map(p => template(sign, p));
@@ -160,10 +161,14 @@ export class PairCoach {
     this.smooth = this.smooth === null ? f.error : this.smooth + (f.error - this.smooth) * k;
     let near = Infinity, rival = '';
     for (const o of this.others) { const e = fit(views, o).error; if (e < near) { near = e; rival = o.gloss; } }
+    const margin = MARGIN[this.level];
     // A moving sign may share its start with another letter, so only its path tells them apart.
-    const clear = this.steps.length > 1 ? f.error < fit(views, this.steps[1 - this.step]).error - STEP_GAP : f.error <= near + MARGIN;
-    const good = this.smooth <= REACH && clear;
-    const match = Math.max(0, Math.min(1, 1 - (this.smooth - 0.3) / 1.75));
+    const clear = this.steps.length > 1 ? f.error < fit(views, this.steps[1 - this.step]).error - STEP_GAP[this.level] : f.error <= near + margin;
+    const good = this.smooth <= REACH[this.level] && clear;
+    // The number shown must agree with the verdict: when another sign fits better, it drops well below the pass mark.
+    const close = scale(this.smooth, [[0.3, 1], [REACH.exact, PASS.exact], [REACH.easy, PASS.easy], [REACH.easy + 2, 0]]);
+    const rivalry = clear ? 0.01 : 0.08 + 0.4 * Math.min(1, Math.max(0, f.error - near - margin));
+    const match = good ? close : Math.min(close, PASS[this.level] - rivalry);
 
     const now5 = f.order.map((i, n) => {
       const h = f.mirrored ? flipX(seen[i]) : seen[i];
@@ -179,7 +184,7 @@ export class PairCoach {
     const lastStep = this.steps.length - 1;
     if (!this.done) {
       this.held = good ? this.held + dt : Math.max(0, this.held - dt);
-      if (!lastStep) this.done = this.held >= HOLD_MS;
+      if (!lastStep) this.done = this.held >= HOLD_MS[this.level];
       else if (this.step === 0 && this.held >= START_MS) { this.step = 1; this.held = 0; this.since = now; this.smooth = null; }
       else if (this.step === 1 && this.held >= END_MS) this.done = true;
       else if (this.step === 1 && now - this.since > MOVE_TIMEOUT_MS) {
@@ -189,8 +194,8 @@ export class PairCoach {
     }
     if (this.done) return { ...base, progress: 1, passed: true, headline: `That matches ${this.sign.gloss}`, tip: '' };
     if (lastStep && this.step === 1) return { ...base, progress: 0.5, passed: false, headline: 'Good start. Now move', tip: 'Follow the movement in the picture to the end.' };
-    if (good) return { ...base, progress: lastStep ? 0.25 : this.held / HOLD_MS, passed: false, headline: 'Hold it there', tip: '' };
-    return { ...base, progress: this.held / HOLD_MS, passed: false, ...this.advice(f, seen, want, near < 0.8 && near + MARGIN < f.error ? rival : '') };
+    if (good) return { ...base, progress: lastStep ? 0.25 : this.held / HOLD_MS[this.level], passed: false, headline: 'Hold it there', tip: '' };
+    return { ...base, progress: this.held / HOLD_MS[this.level], passed: false, ...this.advice(f, seen, want, near < 0.8 && near + margin < f.error ? rival : '') };
   }
 
   private advice(f: Fit, seen: Hand[], want: Template, rival: string): { headline: string; tip: string } {

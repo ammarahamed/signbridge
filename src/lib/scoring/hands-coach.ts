@@ -2,6 +2,7 @@ import type { Landmark, SignSequence } from '@/lib/signs/types';
 import { getSignsByCategory } from '@/lib/signs/sign-data';
 import { Coach, isGraded, type Feedback } from './coach';
 import { PairCoach, type PairFeedback } from './pair-coach';
+import type { Level } from './level';
 
 /** Signs the camera can follow: American letters and numbers by a trained model, British and Indian ones against the drawing. */
 export const isTracked = (s: SignSequence) => isGraded(s) || (s.language !== 'asl' && (s.category === 'alphabet' || s.category === 'numbers'));
@@ -51,9 +52,9 @@ export class HandsCoach {
   private readonly each: Coach[] | null;
   private readonly pair: PairCoach | null;
   private lead = 0;
-  constructor(sign: SignSequence) {
-    this.each = isGraded(sign) ? [new Coach(sign.gloss), new Coach(sign.gloss)] : null;
-    this.pair = this.each ? null : new PairCoach(sign, getSignsByCategory(sign.language, sign.category));
+  constructor(sign: SignSequence, level: Level = 'easy') {
+    this.each = isGraded(sign) ? [new Coach(sign.gloss, level), new Coach(sign.gloss, level)] : null;
+    this.pair = this.each ? null : new PairCoach(sign, getSignsByCategory(sign.language, sign.category), level);
   }
 
   /** What to say with nothing, or not enough, in view. */
